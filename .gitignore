@@ -1,0 +1,30 @@
+# Imágenes subidas por usuarios (no se guardan en git)
+uploads/platillos/*.jpg
+uploads/platillos/*.jpeg
+uploads/platillos/*.png
+uploads/platillos/*.webp
+
+# Archivos del sistema
+.DS_Store
+Thumbs.db
+
+# Imágenes de ingredientes
+uploads/ingredientes/*.jpg
+uploads/ingredientes/*.jpeg
+uploads/ingredientes/*.png
+uploads/ingredientes/*.webp
+
+# Credenciales locales (nunca subir)
+conexion.local.php
+.env
+
+# Respaldos de la base de datos y git anterior
+*.sql
+.git_old/
+
+# Configuracion local del editor/Claude
+.claude/
+
+# Scripts de utilidad (no subir)
+hash.php
+migracion.php

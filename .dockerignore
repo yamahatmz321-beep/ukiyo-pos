@@ -1,0 +1,12 @@
+.git
+.git_old
+.claude
+.gitignore
+.dockerignore
+Dockerfile
+conexion.local.php
+*.sql
+Thumbs.db
+.DS_Store
+hash.php
+migracion.php

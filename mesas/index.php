@@ -1,0 +1,206 @@
+<?php
+session_start();
+include '../conexion.php';
+if (!isset($_SESSION['idUsuario']) || $_SESSION['rol'] !== 'admin') { header('Location: ../login.php'); exit(); }
+
+$mensaje = '';
+$tipo_mensaje = '';
+
+// Agregar nueva mesa
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $numero    = intval($_POST['numero'] ?? 0);
+    $capacidad = intval($_POST['capacidad'] ?? 0);
+
+    if ($numero <= 0 || $capacidad <= 0) {
+        $mensaje = 'Número y capacidad son obligatorios y deben ser mayores a 0.';
+        $tipo_mensaje = 'danger';
+    } else {
+        $stmt = mysqli_prepare($conn, "INSERT INTO mesas (numero, capacidad) VALUES (?, ?)");
+        mysqli_stmt_bind_param($stmt, 'ii', $numero, $capacidad);
+        if (mysqli_stmt_execute($stmt)) {
+            header('Location: index.php?exito=1');
+            exit();
+        } else {
+            $mensaje = 'Error: ese número de mesa ya existe.';
+            $tipo_mensaje = 'danger';
+        }
+    }
+}
+
+$exito = $_GET['exito'] ?? 0;
+$mesas = mysqli_query($conn, "SELECT * FROM mesas ORDER BY numero ASC");
+?>
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ukiyo | Mesas</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css">
+    <link rel="stylesheet" href="../estilos.css">
+</head>
+<body>
+
+<nav class="navbar-ukiyo">
+    <a class="navbar-brand-ukiyo" href="../index.php">
+        <div class="brand-icon"><img src="../assets/logo.png" alt="Ukiyo" style="width:36px; height:36px; object-fit:contain;"></div>
+        <div class="brand-text"><span class="brand-name">UKIYO</span><span class="brand-sub">Restaurante Japonés</span></div>
+    </a>
+    <div class="nav-right">
+        <div class="usuario-badge">
+            <div class="avatar"><?php echo strtoupper(substr($_SESSION['nombre'], 0, 1)); ?></div>
+            <span class="d-none d-md-inline"><?php echo $_SESSION['nombre']; ?></span>
+        </div>
+        <a href="../cerrarSesion.php" class="btn-salir"><i class="bi bi-box-arrow-right"></i> Salir</a>
+    </div>
+</nav>
+
+<div class="inner-content">
+    <div class="section-header">
+        <a href="../index.php" class="btn-back"><i class="bi bi-arrow-left"></i> Inicio</a>
+        <span class="section-title">Mesas</span>
+    </div>
+    <div class="divider-rojo"></div>
+
+    <?php if ($exito == 1): ?>
+    <div class="alert alert-success mb-3"><i class="bi bi-check-circle"></i> Mesa registrada correctamente.</div>
+    <?php endif; ?>
+    <?php if ($mensaje): ?>
+    <div class="alert alert-<?php echo $tipo_mensaje; ?> mb-3"><?php echo $mensaje; ?></div>
+    <?php endif; ?>
+
+    <div class="row g-4">
+
+        <!-- Formulario nueva mesa -->
+        <div class="col-md-4">
+            <div class="card-ukiyo">
+                <div class="card-header-ukiyo"><i class="bi bi-plus-circle"></i> Agregar mesa</div>
+                <div class="card-body-ukiyo">
+                    <form method="POST">
+                        <div class="row g-3">
+                            <div class="col-6">
+                                <label class="form-label">Número de mesa</label>
+                                <input type="number" name="numero" class="form-control" min="1" placeholder="Ej: 6" required>
+                            </div>
+                            <div class="col-6">
+                                <label class="form-label">Capacidad</label>
+                                <input type="number" name="capacidad" class="form-control" min="1" placeholder="Ej: 4" required>
+                            </div>
+                            <div class="col-12">
+                                <button type="submit" class="btn-ukiyo w-100"><i class="bi bi-plus-lg"></i> Agregar mesa</button>
+                            </div>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+
+        <!-- Tabla de mesas -->
+        <div class="col-md-8">
+            <div class="card-ukiyo">
+                <div class="card-header-ukiyo"><i class="bi bi-table"></i> Mesas registradas</div>
+                <div class="card-body-ukiyo">
+                    <div class="table-responsive">
+                        <table class="table table-hover mb-0">
+                            <thead>
+                                <tr>
+                                    <th>Mesa</th>
+                                    <th>Capacidad (personas)</th>
+                                    <th>Acciones</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <?php while ($m = mysqli_fetch_assoc($mesas)): ?>
+                                <tr>
+                                    <td style="font-size:16px; font-weight:700;">Mesa <?php echo $m['numero']; ?></td>
+                                    <td>
+                                        <div style="display:flex; align-items:center; gap:8px;">
+                                            <input type="number" min="1"
+                                                   class="form-control form-control-sm"
+                                                   style="width:80px;"
+                                                   id="cap_<?php echo $m['idMesa']; ?>"
+                                                   value="<?php echo $m['capacidad']; ?>">
+                                            <button class="btn-accion"
+                                                    style="padding:4px 10px;"
+                                                    onclick="guardarCapacidad(<?php echo $m['idMesa']; ?>)"
+                                                    title="Guardar">
+                                                <i class="bi bi-check-lg"></i>
+                                            </button>
+                                        </div>
+                                    </td>
+                                    <td>
+                                        <button class="btn-accion btn-eliminar"
+                                                onclick="eliminar(<?php echo $m['idMesa']; ?>, <?php echo $m['numero']; ?>)">
+                                            <i class="bi bi-trash"></i>
+                                        </button>
+                                    </td>
+                                </tr>
+                                <?php endwhile; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+    </div>
+</div>
+
+<script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.min.js"></script>
+<script>
+function guardarCapacidad(idMesa) {
+    const capacidad = parseInt($('#cap_' + idMesa).val()) || 0;
+    if (capacidad <= 0) {
+        Swal.fire({ icon: 'warning', title: 'Capacidad inválida', confirmButtonColor: '#C0392B' });
+        return;
+    }
+    $.ajax({
+        type: 'POST',
+        url: 'actualizar.php',
+        data: { idMesa: idMesa, capacidad: capacidad },
+        dataType: 'json',
+        success: function(r) {
+            if (r.success) {
+                Swal.fire({ icon: 'success', title: 'Guardado', timer: 1000, showConfirmButton: false, toast: true, position: 'top-end' });
+            } else {
+                Swal.fire({ icon: 'error', title: 'Error', text: r.mensaje, confirmButtonColor: '#C0392B' });
+            }
+        }
+    });
+}
+
+function eliminar(idMesa, numero) {
+    Swal.fire({
+        title: 'Eliminar Mesa ' + numero,
+        text: 'Esta acción no se puede deshacer.',
+        icon: 'warning',
+        showCancelButton: true,
+        confirmButtonColor: '#C0392B',
+        cancelButtonColor: '#555',
+        confirmButtonText: 'Sí, eliminar',
+        cancelButtonText: 'Cancelar'
+    }).then(result => {
+        if (result.isConfirmed) {
+            $.ajax({
+                type: 'POST',
+                url: 'eliminar.php',
+                data: { id: idMesa },
+                dataType: 'json',
+                success: function(r) {
+                    if (r.success) {
+                        Swal.fire({ icon: 'success', title: 'Eliminada', timer: 1500, showConfirmButton: false });
+                        setTimeout(() => location.reload(), 1500);
+                    } else {
+                        Swal.fire({ icon: 'error', title: 'Error', text: r.mensaje, confirmButtonColor: '#C0392B' });
+                    }
+                }
+            });
+        }
+    });
+}
+</script>
+</body>
+</html>

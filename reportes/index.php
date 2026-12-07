@@ -289,7 +289,7 @@ include 'datos_reporte.php';
                                 <?php foreach ($ventas as $v): ?>
                                 <tr>
                                     <td class="fw-bold"><?php echo $v['folio']; ?></td>
-                                    <td style="white-space:nowrap;"><?php echo date('d/m/Y H:i', strtotime($v['fechaRegistro'])); ?></td>
+                                    <td style="white-space:nowrap;"><?php echo date('d/m/Y H:i', strtotime($v['fecha_pago'])); ?></td>
                                     <td>
                                         <?php echo htmlspecialchars($v['cliente']); ?>
                                         <?php if ($v['tipo'] === 'domicilio' && !empty($v['direccion'])): ?>

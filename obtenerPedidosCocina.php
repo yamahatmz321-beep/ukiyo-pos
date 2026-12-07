@@ -14,6 +14,7 @@ $result = mysqli_query($conn, "
     FROM pedidos p
     LEFT JOIN mesas m ON p.idMesa = m.idMesa
     WHERE p.estado IN ('pendiente', 'preparando')
+      AND p.idCuenta IS NULL  -- las órdenes de mesa (cuentas) no van a cocina
     ORDER BY p.idPedido ASC
 ");
 

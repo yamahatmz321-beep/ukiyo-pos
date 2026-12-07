@@ -29,6 +29,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 $exito = $_GET['exito'] ?? 0;
 $mesas = mysqli_query($conn, "SELECT * FROM mesas ORDER BY numero ASC");
+
+// Cuentas abiertas (el admin puede cancelarlas con motivo)
+include '../cuentas_funciones.php';
+$cuentasAbiertas = [];
+$resC = mysqli_query($conn, "SELECT c.idCuenta, c.fechaApertura, u.nombre AS empleado
+                             FROM cuentas c JOIN usuarios u ON u.idUsuario = c.idUsuarioApertura
+                             WHERE c.estado = 'abierta' ORDER BY c.fechaApertura");
+while ($c = mysqli_fetch_assoc($resC)) {
+    $detalle = detalleCuenta($conn, (int) $c['idCuenta']);
+    $detalle['empleado'] = $c['empleado'];
+    $cuentasAbiertas[] = $detalle;
+}
 ?>
 <!DOCTYPE html>
 <html lang="es">
@@ -144,6 +156,50 @@ $mesas = mysqli_query($conn, "SELECT * FROM mesas ORDER BY numero ASC");
             </div>
         </div>
 
+        <!-- Cuentas abiertas: solo el admin puede cancelarlas -->
+        <div class="col-12">
+            <div class="card-ukiyo">
+                <div class="card-header-ukiyo"><i class="bi bi-receipt"></i> Cuentas abiertas (<?php echo count($cuentasAbiertas); ?>)</div>
+                <div class="card-body-ukiyo">
+                    <?php if (empty($cuentasAbiertas)): ?>
+                    <p class="mb-0" style="color:#aaa;">No hay mesas con cuenta abierta.</p>
+                    <?php else: ?>
+                    <div class="table-responsive">
+                        <table class="table table-hover mb-0">
+                            <thead>
+                                <tr>
+                                    <th>Mesa</th>
+                                    <th>Abierta desde</th>
+                                    <th>Abrió</th>
+                                    <th>Órdenes</th>
+                                    <th>Total pendiente</th>
+                                    <th>Acciones</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <?php foreach ($cuentasAbiertas as $c): ?>
+                                <tr>
+                                    <td style="font-weight:700;">Mesa <?php echo $c['numero']; ?></td>
+                                    <td><?php echo date('d/m/Y H:i', strtotime($c['fechaApertura'])); ?></td>
+                                    <td><?php echo htmlspecialchars($c['empleado']); ?></td>
+                                    <td><?php echo count($c['ordenes']); ?></td>
+                                    <td>$<?php echo number_format($c['total'], 2); ?></td>
+                                    <td>
+                                        <button class="btn-accion btn-eliminar" title="Cancelar cuenta"
+                                                onclick="cancelarCuenta(<?php echo $c['idCuenta']; ?>, <?php echo $c['numero']; ?>, '<?php echo number_format($c['total'], 2); ?>')">
+                                            <i class="bi bi-x-circle"></i> Cancelar
+                                        </button>
+                                    </td>
+                                </tr>
+                                <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                    <?php endif; ?>
+                </div>
+            </div>
+        </div>
+
     </div>
 </div>
 
@@ -169,6 +225,52 @@ function guardarCapacidad(idMesa) {
                 Swal.fire({ icon: 'error', title: 'Error', text: r.mensaje, confirmButtonColor: '#C0392B' });
             }
         }
+    });
+}
+
+// Cancelar una cuenta abierta: motivo obligatorio; devolver inventario es opcional (desmarcado)
+function cancelarCuenta(idCuenta, numero, total) {
+    Swal.fire({
+        title: 'Cancelar cuenta de Mesa ' + numero,
+        html: '<p style="font-size:14px;">Total pendiente: <b>$' + total + '</b>. Las órdenes no contarán como venta y la mesa quedará libre.</p>'
+            + '<textarea id="motivoCancelacion" class="form-control" rows="3" maxlength="255" placeholder="Motivo de la cancelación (obligatorio)"></textarea>'
+            + '<div class="form-check text-start mt-3">'
+            + '  <input class="form-check-input" type="checkbox" id="devolverInventario">'
+            + '  <label class="form-check-label" for="devolverInventario">Devolver ingredientes al inventario</label>'
+            + '  <div style="font-size:12px; color:#888;">Solo si los platillos no se prepararon. Se calcula con las recetas actuales.</div>'
+            + '</div>',
+        icon: 'warning',
+        showCancelButton: true,
+        confirmButtonColor: '#C0392B',
+        cancelButtonColor: '#555',
+        confirmButtonText: 'Sí, cancelar cuenta',
+        cancelButtonText: 'Volver',
+        preConfirm: () => {
+            const motivo = document.getElementById('motivoCancelacion').value.trim();
+            if (!motivo) {
+                Swal.showValidationMessage('Escribe el motivo de la cancelación');
+                return false;
+            }
+            return { motivo: motivo, devolver: document.getElementById('devolverInventario').checked ? '1' : '' };
+        }
+    }).then(result => {
+        if (!result.isConfirmed) return;
+        $.ajax({
+            type: 'POST',
+            url: 'cancelarCuenta.php',
+            data: { idCuenta: idCuenta, motivo: result.value.motivo, devolver: result.value.devolver },
+            dataType: 'json',
+            success: function(r) {
+                if (r.success) {
+                    const texto = r.devueltos && r.devueltos.length ? 'Se devolvió al inventario: ' + r.devueltos.join(', ') : 'No se devolvió inventario.';
+                    Swal.fire({ icon: 'success', title: 'Cuenta cancelada', text: texto, confirmButtonColor: '#C0392B' })
+                        .then(() => location.reload());
+                } else {
+                    Swal.fire({ icon: 'error', title: 'Error', text: r.mensaje, confirmButtonColor: '#C0392B' })
+                        .then(() => location.reload());
+                }
+            }
+        });
     });
 }
 

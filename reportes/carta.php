@@ -149,7 +149,7 @@ if ($errorFecha) {
                 <strong><?php echo $v['folio']; ?></strong>
                 <span><?php echo $tipoLabels[$v['tipo']] ?? htmlspecialchars($v['tipo']); ?></span>
                 <span>Estado: <?php echo ucfirst(str_replace('_', ' ', $v['estado'] ?? '—')); ?></span>
-                <span class="fecha"><?php echo date('d/m/Y H:i', strtotime($v['fechaRegistro'])); ?></span>
+                <span class="fecha"><?php echo date('d/m/Y H:i', strtotime($v['fecha_pago'])); ?></span>
             </div>
             <div class="venta-datos">
                 <strong>Cliente / Mesa:</strong> <?php echo htmlspecialchars($v['cliente']); ?>

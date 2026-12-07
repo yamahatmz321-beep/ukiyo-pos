@@ -1,6 +1,7 @@
 <?php
 session_start();
 include '../conexion.php';
+require_once 'validar_stock.php';
 
 if (!isset($_SESSION['idUsuario']) || $_SESSION['rol'] !== 'admin') {
     header('Location: ../login.php');
@@ -12,13 +13,25 @@ $tipo_mensaje = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $nombre       = trim($_POST['nombre'] ?? '');
-    $cantidad     = $_POST['cantidad'] ?? '';
+    $cantidad     = trim($_POST['cantidad'] ?? '');
     $unidad       = trim($_POST['unidad'] ?? '');
-    $stock_minimo = $_POST['stock_minimo'] ?? '';
+    $stock_minimo = trim($_POST['stock_minimo'] ?? '');
     $imagen       = NULL;
 
-    if (empty($nombre) || $cantidad === '' || empty($unidad) || $stock_minimo === '') {
+    // Stock mínimo vacío = sin restricción
+    if ($stock_minimo === '') {
+        $stock_minimo = '0';
+    }
+
+    if (empty($nombre) || $cantidad === '' || empty($unidad)) {
         $mensaje = 'Todos los campos son obligatorios.';
+        $tipo_mensaje = 'danger';
+    } elseif (!esCantidadValida($cantidad) || !esCantidadValida($stock_minimo)) {
+        $mensaje = 'La cantidad y el stock mínimo deben ser números iguales o mayores a 0.';
+        $tipo_mensaje = 'danger';
+    } elseif (($errorStock = errorBajoMinimo($cantidad, $stock_minimo, $unidad)) !== '') {
+        // La cantidad no puede ser menor al mínimo
+        $mensaje = $errorStock;
         $tipo_mensaje = 'danger';
     } else {
         // Imagen opcional: validar extensión y tamaño
@@ -73,7 +86,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $exito = $_GET['exito'] ?? 0;
-$resultado = mysqli_query($conn, "SELECT * FROM inventario WHERE tipo = 'ingrediente' ORDER BY nombre");
+// en_recetas: cuántas recetas lo usan (para bloquear el cambio de unidad)
+$resultado = mysqli_query($conn, "SELECT i.*,
+        (SELECT COUNT(*) FROM recetas r WHERE r.idIngrediente = i.idInventario)
+      + (SELECT COUNT(*) FROM topping_ingredientes t WHERE t.idIngrediente = i.idInventario) AS en_recetas
+    FROM inventario i WHERE i.tipo = 'ingrediente' ORDER BY i.nombre");
 
 $ingredientes = [];
 while ($row = mysqli_fetch_assoc($resultado)) {
@@ -139,7 +156,7 @@ while ($row = mysqli_fetch_assoc($resultado)) {
     <div class="alert alert-success mb-3"><i class="bi bi-check-circle"></i> Ingrediente registrado correctamente.</div>
     <?php endif; ?>
     <?php if ($mensaje): ?>
-    <div class="alert alert-<?php echo $tipo_mensaje; ?> mb-3"><?php echo $mensaje; ?></div>
+    <div class="alert alert-<?php echo $tipo_mensaje; ?> mb-3"><?php echo htmlspecialchars($mensaje); ?></div>
     <?php endif; ?>
 
     <div class="ing-leyenda">
@@ -193,19 +210,20 @@ while ($row = mysqli_fetch_assoc($resultado)) {
                 <button type="button" class="btn-close btn-close-white ms-auto" data-bs-dismiss="modal" aria-label="Cerrar"></button>
             </div>
             <div class="modal-body">
-                <form method="POST" enctype="multipart/form-data" id="formNuevo">
+                <form method="POST" enctype="multipart/form-data" id="formNuevo" novalidate>
                     <div class="row g-3">
                         <div class="col-12">
                             <label class="form-label">Nombre</label>
-                            <input type="text" name="nombre" class="form-control" placeholder="Ej: Arroz, Camarón, Pasta..." required>
+                            <input type="text" name="nombre" id="nuevoNombre" class="form-control" placeholder="Ej: Arroz, Camarón, Pasta..." required>
                         </div>
                         <div class="col-6">
                             <label class="form-label">Cantidad</label>
-                            <input type="number" name="cantidad" class="form-control" step="0.001" min="0" placeholder="0" required>
+                            <input type="number" name="cantidad" id="nuevoCantidad" class="form-control" step="0.001" min="0" placeholder="0" required>
+                            <div class="invalid-feedback" id="nuevoErrorStock"></div>
                         </div>
                         <div class="col-6">
                             <label class="form-label">Unidad</label>
-                            <select name="unidad" class="form-select" required>
+                            <select name="unidad" id="nuevoUnidad" class="form-select" required>
                                 <option value="">Seleccionar...</option>
                                 <option value="kg">Kilogramos (kg)</option>
                                 <option value="g">Gramos (g)</option>
@@ -219,7 +237,11 @@ while ($row = mysqli_fetch_assoc($resultado)) {
                         </div>
                         <div class="col-12">
                             <label class="form-label">Stock mínimo</label>
-                            <input type="number" name="stock_minimo" class="form-control" step="0.001" min="0" placeholder="0" required>
+                            <div class="input-group">
+                                <input type="number" name="stock_minimo" id="nuevoStockMinimo" class="form-control" step="0.001" min="0" placeholder="0">
+                                <span class="input-group-text" id="nuevoUnidadMinimo">unidad</span>
+                            </div>
+                            <div class="form-text" id="nuevoResumenMinimo"></div>
                         </div>
                         <div class="col-12">
                             <label class="form-label">Imagen (opcional)</label>
@@ -229,7 +251,7 @@ while ($row = mysqli_fetch_assoc($resultado)) {
                             </div>
                         </div>
                         <div class="col-12">
-                            <button type="submit" class="btn-ukiyo w-100"><i class="bi bi-plus-lg"></i> Registrar ingrediente</button>
+                            <button type="submit" id="btnGuardarNuevo" class="btn-ukiyo w-100"><i class="bi bi-plus-lg"></i> Registrar ingrediente</button>
                         </div>
                     </div>
                 </form>
@@ -247,7 +269,7 @@ while ($row = mysqli_fetch_assoc($resultado)) {
                 <button type="button" class="btn-close btn-close-white ms-auto" data-bs-dismiss="modal" aria-label="Cerrar"></button>
             </div>
             <div class="modal-body">
-                <form id="formEditar">
+                <form id="formEditar" novalidate>
                     <input type="hidden" id="editId">
                     <div class="row g-3">
                         <div class="col-12">
@@ -257,6 +279,7 @@ while ($row = mysqli_fetch_assoc($resultado)) {
                         <div class="col-6">
                             <label class="form-label">Cantidad</label>
                             <input type="number" id="editCantidad" class="form-control" step="0.001" min="0" required>
+                            <div class="invalid-feedback" id="editErrorStock"></div>
                         </div>
                         <div class="col-6">
                             <label class="form-label">Unidad</label>
@@ -273,7 +296,11 @@ while ($row = mysqli_fetch_assoc($resultado)) {
                         </div>
                         <div class="col-12">
                             <label class="form-label">Stock mínimo</label>
-                            <input type="number" id="editStockMinimo" class="form-control" step="0.001" min="0" required>
+                            <div class="input-group">
+                                <input type="number" id="editStockMinimo" class="form-control" step="0.001" min="0">
+                                <span class="input-group-text" id="editUnidadMinimo">unidad</span>
+                            </div>
+                            <div class="form-text" id="editResumenMinimo"></div>
                         </div>
                         <div class="col-12">
                             <label class="form-label">Imagen (opcional, deja vacío para conservar la actual)</label>
@@ -283,7 +310,7 @@ while ($row = mysqli_fetch_assoc($resultado)) {
                             </div>
                         </div>
                         <div class="col-12">
-                            <button type="submit" class="btn-ukiyo w-100"><i class="bi bi-check-lg"></i> Guardar cambios</button>
+                            <button type="submit" id="btnGuardarEditar" class="btn-ukiyo w-100"><i class="bi bi-check-lg"></i> Guardar cambios</button>
                         </div>
                     </div>
                 </form>
@@ -295,10 +322,49 @@ while ($row = mysqli_fetch_assoc($resultado)) {
 <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.min.js"></script>
+<script src="validar_stock.js"></script>
 <script>
 let modalEditar;
 document.addEventListener('DOMContentLoaded', function() {
     modalEditar = new bootstrap.Modal(document.getElementById('modalEditar'));
+});
+
+// Campos de cada formulario para validar stock y mostrar la unidad
+const camposNuevo = {
+    nombre:   document.getElementById('nuevoNombre'),
+    cantidad: document.getElementById('nuevoCantidad'),
+    unidad:   document.getElementById('nuevoUnidad'),
+    minimo:   document.getElementById('nuevoStockMinimo')
+};
+const camposEditar = {
+    nombre:   document.getElementById('editNombre'),
+    cantidad: document.getElementById('editCantidad'),
+    unidad:   document.getElementById('editUnidad'),
+    minimo:   document.getElementById('editStockMinimo')
+};
+
+// Unidad en vivo junto al stock mínimo
+conectarUnidadMinimo(camposNuevo, document.getElementById('nuevoUnidadMinimo'), document.getElementById('nuevoResumenMinimo'), 'ingrediente');
+const refrescarUnidadEditar = conectarUnidadMinimo(camposEditar, document.getElementById('editUnidadMinimo'), document.getElementById('editResumenMinimo'), 'ingrediente');
+
+// Valores con los que se abrió el modal de editar (para la excepción "no cambió")
+let originalEditar = null;
+
+// Validación en vivo: si la cantidad es menor al mínimo se bloquea el botón de guardar
+conectarValidacionStock(camposNuevo, document.getElementById('nuevoErrorStock'), document.getElementById('btnGuardarNuevo'), () => null);
+const revisarStockEditar = conectarValidacionStock(camposEditar, document.getElementById('editErrorStock'), document.getElementById('btnGuardarEditar'), () => originalEditar);
+
+// Cambio de unidad: se bloquea si está en recetas; si no, pide recapturar cantidad y mínimo
+conectarCambioUnidad(camposEditar, () => originalEditar, function() {
+    refrescarUnidadEditar();
+    revisarStockEditar();
+});
+
+// Nuevo ingrediente: revisión final antes de enviar el formulario
+document.getElementById('formNuevo').addEventListener('submit', function(e) {
+    if (!validarAntesDeGuardar(camposNuevo, null)) {
+        e.preventDefault();
+    }
 });
 
 const MAX_IMAGEN = 2 * 1024 * 1024;
@@ -361,6 +427,9 @@ function abrirEditar(item) {
     document.getElementById('editUnidad').value = item.unidad;
     document.getElementById('editStockMinimo').value = item.stock_minimo;
     document.getElementById('editImagen').value = '';
+    originalEditar = { cantidad: item.cantidad, stock_minimo: item.stock_minimo, unidad: item.unidad, en_recetas: item.en_recetas };
+    refrescarUnidadEditar();
+    revisarStockEditar();
 
     // Mostrar la imagen actual si tiene
     const preview = document.getElementById('editPreview');
@@ -372,6 +441,9 @@ function abrirEditar(item) {
 
 document.getElementById('formEditar').addEventListener('submit', function(e) {
     e.preventDefault();
+    if (!validarAntesDeGuardar(camposEditar, originalEditar)) {
+        return;
+    }
 
     // FormData para poder enviar la imagen
     const datos = new FormData();

@@ -22,7 +22,12 @@ while ($s = mysqli_fetch_assoc($subcats_query)) {
     $subcategorias_por_categoria[$s['categoria']][] = $s['nombre'];
 }
 
-// Las mesas y su estado se cargan con obtenerMesas.php (empleado.js) para que siempre estén al día
+// Mesas para pedidos locales
+$mesas_q = mysqli_query($conn, "SELECT idMesa, numero FROM mesas ORDER BY numero");
+$lista_mesas = [];
+while ($m = mysqli_fetch_assoc($mesas_q)) {
+    $lista_mesas[] = $m;
+}
 
 $lista_platillos = [];
 while ($p = mysqli_fetch_assoc($platillos)) {
@@ -37,7 +42,7 @@ while ($p = mysqli_fetch_assoc($platillos)) {
     <title>Ukiyo | Panel Empleado</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css">
-    <link rel="stylesheet" href="estilos_empleado.css?v=5">
+    <link rel="stylesheet" href="estilos_empleado.css">
 </head>
 <body>
 
@@ -50,10 +55,6 @@ while ($p = mysqli_fetch_assoc($platillos)) {
         </div>
     </a>
     <div class="d-flex align-items-center gap-3">
-        <!-- Regresa a la pantalla principal (se oculta cuando ya estás en ella) -->
-        <button type="button" class="btn-salir btn-inicio-nav" id="btnInicioNav" onclick="irAInicio()" style="display:none;">
-            <i class="bi bi-house-door"></i> Inicio
-        </button>
         <div class="usuario-badge">
             <div class="avatar"><?php echo strtoupper(substr($_SESSION['nombre'], 0, 1)); ?></div>
             <span class="d-none d-md-inline" style="color:#ccc; font-size:13px;"><?php echo $_SESSION['nombre']; ?></span>
@@ -62,48 +63,7 @@ while ($p = mysqli_fetch_assoc($platillos)) {
     </div>
 </nav>
 
-<!-- Tipo de servicio elegido en la pantalla de inicio (local / llevar / domicilio) -->
-<input type="hidden" id="tipoServicio" value="local">
-
-<!-- ═══ PANTALLA 1: inicio, elegir tipo de servicio ═══ -->
-<div id="pantallaInicio" class="pantalla-emp">
-    <div class="inicio-titulo">¿Qué tipo de pedido?</div>
-    <div class="inicio-opciones">
-        <button type="button" class="inicio-opcion" onclick="elegirTipo('local')">
-            <i class="bi bi-shop"></i>
-            <span class="inicio-opcion-nombre">Local</span>
-            <span class="inicio-opcion-desc">Mesas: abrir cuenta, agregar platillos y cerrar mesa</span>
-        </button>
-        <button type="button" class="inicio-opcion" onclick="elegirTipo('llevar')">
-            <i class="bi bi-bag"></i>
-            <span class="inicio-opcion-nombre">Para llevar</span>
-            <span class="inicio-opcion-desc">Se cobra al registrar</span>
-        </button>
-        <button type="button" class="inicio-opcion" onclick="elegirTipo('domicilio')">
-            <i class="bi bi-truck"></i>
-            <span class="inicio-opcion-nombre">Domicilio</span>
-            <span class="inicio-opcion-desc">Se cobra al registrar</span>
-        </button>
-    </div>
-</div>
-
-<!-- ═══ PANTALLA 2: mapa de mesas (Local). Verde = libre, rojo = con orden guardada ═══ -->
-<div id="pantallaMesas" class="pantalla-emp" style="display:none;">
-    <div class="pantalla-cabecera">
-        <button type="button" class="btn-volver-emp" onclick="irAInicio()"><i class="bi bi-arrow-left"></i> Inicio</button>
-        <span class="pantalla-titulo">Mesas</span>
-        <span class="mesas-leyenda">
-            <span class="mesa-dot mesa-dot-libre"></span> Libre
-            <span class="mesa-dot mesa-dot-ocupada"></span> Con orden
-        </span>
-    </div>
-    <div class="mesas-grid mesas-grid-grande" id="mesasGrid">
-        <div class="mesas-cargando">Cargando mesas...</div>
-    </div>
-</div>
-
-<!-- ═══ PANTALLA 3: captura del pedido (catálogo + pedido actual) ═══ -->
-<div class="emp-layout" id="pantallaPedido" style="display:none;">
+<div class="emp-layout">
 
     <div class="catalogo-panel">
 
@@ -159,23 +119,18 @@ while ($p = mysqli_fetch_assoc($platillos)) {
         </div>
 
         <div class="carrito-datos">
-            <!-- De qué es este pedido (Mesa 3 · cuenta nueva, Para llevar...) y regreso -->
-            <div class="pedido-contexto">
-                <button type="button" class="btn-volver-emp" id="btnVolverPedido" onclick="volverDesdePedido()">
-                    <i class="bi bi-arrow-left"></i> <span id="btnVolverTexto">Inicio</span>
-                </button>
-                <span class="pedido-contexto-titulo" id="contextoTitulo"></span>
-            </div>
-
-            <!-- Al agregar platillos a una mesa: lo ya guardado, solo lectura -->
-            <div id="cuentaPanel" class="cuenta-panel" style="display:none;">
-                <div class="cuenta-panel-sub">Ya guardado en la cuenta (no se puede modificar). Lo nuevo se agrega como otra orden.</div>
-                <div class="cuenta-enviado" id="cuentaEnviado"></div>
-                <div class="cuenta-total-acumulado">
-                    <span>Total de la cuenta</span>
-                    <span id="cuentaTotal">$0.00</span>
-                </div>
-            </div>
+            <select class="carrito-select" id="tipoServicio" onchange="toggleCampos()">
+                <option value="local">Local</option>
+                <option value="llevar">Para llevar</option>
+                <option value="domicilio">Domicilio</option>
+            </select>
+            <!-- Mesa (solo para pedidos locales) -->
+            <select class="carrito-select" id="mesaSelect">
+                <option value="">-- Seleccionar mesa --</option>
+                <?php foreach ($lista_mesas as $m): ?>
+                <option value="<?= $m['idMesa'] ?>">Mesa <?= $m['numero'] ?></option>
+                <?php endforeach; ?>
+            </select>
             <div id="camposCliente" style="display:none; flex-direction:column; gap:8px;">
                 <input type="text" class="carrito-input" id="nombreCliente" placeholder="Nombre del cliente">
                 <div id="camposDomicilio" style="display:none; flex-direction:column; gap:8px;">
@@ -197,7 +152,7 @@ while ($p = mysqli_fetch_assoc($platillos)) {
                 <span>Total</span>
                 <span id="totalCarrito">$0.00</span>
             </div>
-            <button class="btn-registrar" id="btnRegistrar" onclick="prepararRegistro()">
+            <button class="btn-registrar" onclick="prepararRegistro()">
                 <i class="bi bi-printer"></i> Registrar y generar ticket
             </button>
             <button class="btn-limpiar" onclick="limpiarCarrito()">
@@ -238,34 +193,6 @@ while ($p = mysqli_fetch_assoc($platillos)) {
 
                 <button class="btn-agregar-carrito" onclick="agregarAlCarrito()">
                     <i class="bi bi-plus-circle"></i> Agregar al pedido
-                </button>
-            </div>
-        </div>
-    </div>
-</div>
-
-<!-- Mesa con orden guardada: ver la cuenta, agregar más platillos o cerrar mesa (cobrar) -->
-<div class="modal fade" id="modalMesa" tabindex="-1">
-    <div class="modal-dialog modal-dialog-centered">
-        <div class="modal-content modal-ukiyo">
-            <div class="modal-header-ukiyo">
-                <div>
-                    <div class="modal-nombre" id="modalMesaTitulo">Mesa</div>
-                    <div class="modal-subcat">Cuenta abierta</div>
-                </div>
-                <button type="button" class="btn-close-ukiyo" data-bs-dismiss="modal"><i class="bi bi-x-lg"></i></button>
-            </div>
-            <div class="modal-body p-4">
-                <div class="cuenta-enviado cuenta-enviado-modal" id="modalMesaOrdenes"></div>
-                <div class="cuenta-total-acumulado mb-3" style="font-size:16px;">
-                    <span>Total de la cuenta</span>
-                    <span id="modalMesaTotal">$0.00</span>
-                </div>
-                <button type="button" class="btn-agregar-carrito mb-2" onclick="agregarMasPlatillos()">
-                    <i class="bi bi-plus-circle"></i> Agregar más platillos
-                </button>
-                <button type="button" class="btn-cobrar-cuenta" onclick="cerrarMesa()">
-                    <i class="bi bi-cash-coin"></i> Cerrar mesa (cobrar cuenta)
                 </button>
             </div>
         </div>
@@ -325,7 +252,7 @@ while ($p = mysqli_fetch_assoc($platillos)) {
 
                 <div id="pagoErrorMsg" style="display:none; font-size:12px; color:#C0392B; margin-top:10px; font-weight:600;"></div>
 
-                <button class="btn-agregar-carrito mt-3" id="btnConfirmarPago" onclick="confirmarPago()">
+                <button class="btn-agregar-carrito mt-3" onclick="confirmarPago()">
                     <i class="bi bi-check-circle"></i> Confirmar y registrar pedido
                 </button>
             </div>
@@ -358,7 +285,7 @@ while ($p = mysqli_fetch_assoc($platillos)) {
 <script>
 const TOPPINGS_DISPONIBLES = <?php echo json_encode($lista_toppings); ?>;
 </script>
-<script src="empleado.js?v=6"></script>
+<script src="empleado.js?v=2"></script>
 
 </body>
 </html>

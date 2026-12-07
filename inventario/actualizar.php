@@ -2,7 +2,6 @@
 session_start();
 header('Content-Type: application/json');
 include '../conexion.php';
-require_once 'validar_stock.php';
 
 if (!isset($_SESSION['idUsuario']) || $_SESSION['rol'] !== 'admin') {
     echo json_encode(['success' => false, 'mensaje' => 'Sin permiso']);
@@ -13,59 +12,10 @@ $id           = intval($_POST['id'] ?? 0);
 $nombre       = trim($_POST['nombre'] ?? '');
 $cantidad     = $_POST['cantidad'] ?? '';
 $unidad       = trim($_POST['unidad'] ?? '');
-$stock_minimo = trim($_POST['stock_minimo'] ?? '');
-$cantidad     = trim($cantidad);
-$minimoVacio  = $stock_minimo === '';
+$stock_minimo = $_POST['stock_minimo'] ?? '';
 
-// Stock mínimo vacío = sin restricción
-if ($minimoVacio) {
-    $stock_minimo = '0';
-}
-
-if ($id <= 0 || empty($nombre) || $cantidad === '' || empty($unidad)) {
+if ($id <= 0 || empty($nombre) || $cantidad === '' || empty($unidad) || $stock_minimo === '') {
     echo json_encode(['success' => false, 'mensaje' => 'Datos inválidos']);
-    exit();
-}
-
-if (!esCantidadValida($cantidad) || !esCantidadValida($stock_minimo)) {
-    echo json_encode(['success' => false, 'mensaje' => 'La cantidad y el stock mínimo deben ser números iguales o mayores a 0.']);
-    exit();
-}
-
-// Valores actuales en la BD (excepción "no cambió cantidad ni mínimo" y cambio de unidad)
-$stmtAct = mysqli_prepare($conn, "SELECT cantidad, stock_minimo, unidad FROM inventario WHERE idInventario = ?");
-mysqli_stmt_bind_param($stmtAct, 'i', $id);
-mysqli_stmt_execute($stmtAct);
-$actual = mysqli_fetch_assoc(mysqli_stmt_get_result($stmtAct));
-
-if (!$actual) {
-    echo json_encode(['success' => false, 'mensaje' => 'El registro ya no existe.']);
-    exit();
-}
-
-$cambioUnidad = $unidad !== $actual['unidad'];
-
-if ($cambioUnidad) {
-    // Las recetas guardan la cantidad en la unidad actual; cambiarla haría que se descuente mal
-    $usos = contarUsosEnRecetas($conn, $id);
-    if ($usos > 0) {
-        echo json_encode(['success' => false, 'mensaje' => 'No se puede cambiar la unidad de ' . $actual['unidad'] . ' a ' . $unidad
-            . ': este ingrediente se usa en ' . $usos . ' receta(s) de platillos o toppings con cantidades en ' . $actual['unidad']
-            . '. Si se cambia, el inventario se descontaría mal. Quítalo primero de esas recetas.']);
-        exit();
-    }
-    // Sin recetas sí se permite, pero el mínimo debe capturarse de nuevo en la nueva unidad
-    if ($minimoVacio) {
-        echo json_encode(['success' => false, 'mensaje' => 'Cambiaste la unidad: captura de nuevo el stock mínimo en ' . $unidad . '.']);
-        exit();
-    }
-}
-
-// La cantidad no puede ser menor al mínimo (se revisa antes de subir la imagen).
-// Si cambió la unidad, la excepción "no cambió nada" no aplica: los números son nuevos.
-$errorStock = errorBajoMinimo($cantidad, $stock_minimo, $unidad, $cambioUnidad ? null : $actual);
-if ($errorStock !== '') {
-    echo json_encode(['success' => false, 'mensaje' => $errorStock]);
     exit();
 }
 

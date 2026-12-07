@@ -32,8 +32,7 @@ if (!isset($pagoLabels[$metodo_pago])) $metodo_pago = '';
 $hayFiltros = $tipo !== '' || $metodo_pago !== '';
 
 // Pedidos del día con los filtros elegidos
-// Solo lo cobrado, por fecha de pago (las órdenes de mesa pendientes tienen fecha_pago NULL)
-$condiciones = ['p.fecha_pago IS NOT NULL', 'DATE(p.fecha_pago) = ?'];
+$condiciones = ['DATE(p.fechaRegistro) = ?'];
 $params = [$fecha];
 $tiposParam = 's';
 
@@ -48,11 +47,11 @@ if ($metodo_pago !== '') {
     $tiposParam .= 's';
 }
 
-$sql = "SELECT p.idPedido, p.fechaRegistro, p.fecha_pago, p.tipo, p.nombre_cliente, p.metodo_pago, m.numero AS numero_mesa
+$sql = "SELECT p.idPedido, p.fechaRegistro, p.tipo, p.nombre_cliente, p.metodo_pago, m.numero AS numero_mesa
         FROM pedidos p
         LEFT JOIN mesas m ON p.idMesa = m.idMesa
         WHERE " . implode(' AND ', $condiciones) . "
-        ORDER BY p.fecha_pago DESC";
+        ORDER BY p.fechaRegistro DESC";
 
 $stmt = mysqli_prepare($conn, $sql);
 mysqli_stmt_bind_param($stmt, $tiposParam, ...$params);
@@ -283,7 +282,7 @@ $cantidadVentas = count($ventas);
                             $pago = $pagoLabels[$v['metodo_pago']] ?? $v['metodo_pago'];
                             $ventaJson = htmlspecialchars(json_encode([
                                 'folio' => $folio,
-                                'fecha' => date('d/m/Y H:i', strtotime($v['fecha_pago'])),
+                                'fecha' => date('d/m/Y H:i', strtotime($v['fechaRegistro'])),
                                 'identificador' => $identificador,
                                 'tipo' => $tipoLabels[$v['tipo']] ?? $v['tipo'],
                                 'pago' => $pago,
@@ -293,7 +292,7 @@ $cantidadVentas = count($ventas);
                         ?>
                         <tr>
                             <td class="fw-bold"><?php echo $folio; ?></td>
-                            <td><?php echo date('d/m/Y H:i', strtotime($v['fecha_pago'])); ?></td>
+                            <td><?php echo date('d/m/Y H:i', strtotime($v['fechaRegistro'])); ?></td>
                             <td><?php echo htmlspecialchars($identificador); ?></td>
                             <td><?php echo $tipoLabels[$v['tipo']] ?? $v['tipo']; ?></td>
                             <td><?php echo $pago; ?></td>

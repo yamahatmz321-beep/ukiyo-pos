@@ -57,14 +57,13 @@ $tipoLabels   = ['local' => 'Local', 'llevar' => 'Para llevar', 'domicilio' => '
 $pagoLabels   = ['efectivo' => 'Efectivo', 'transferencia' => 'Transferencia', 'tarjeta' => 'Tarjeta', 'combinado' => 'Combinado'];
 
 // Pedidos del rango
-// Solo lo cobrado, por fecha de pago (las órdenes de mesa pendientes tienen fecha_pago NULL)
-$sql = "SELECT p.idPedido, p.fechaRegistro, p.fecha_pago, p.tipo, p.nombre_cliente, p.direccion, p.telefono, p.metodo_pago, p.estado,
+$sql = "SELECT p.idPedido, p.fechaRegistro, p.tipo, p.nombre_cliente, p.direccion, p.telefono, p.metodo_pago, p.estado,
                m.numero AS numero_mesa, u.nombre AS empleado
         FROM pedidos p
         LEFT JOIN mesas m ON p.idMesa = m.idMesa
         LEFT JOIN usuarios u ON p.idUsuario = u.idUsuario
-        WHERE p.fecha_pago IS NOT NULL AND DATE(p.fecha_pago) BETWEEN ? AND ?
-        ORDER BY p.fecha_pago DESC";
+        WHERE DATE(p.fechaRegistro) BETWEEN ? AND ?
+        ORDER BY p.fechaRegistro DESC";
 $stmt = mysqli_prepare($conn, $sql);
 mysqli_stmt_bind_param($stmt, 'ss', $fecha_inicio, $fecha_fin);
 mysqli_stmt_execute($stmt);
@@ -158,7 +157,7 @@ if (!empty($ventas)) {
             $porTipo[$v['tipo']]['total'] += $total;
         }
 
-        $dia = date('Y-m-d', strtotime($v['fecha_pago']));
+        $dia = date('Y-m-d', strtotime($v['fechaRegistro']));
         if (!isset($porDia[$dia])) {
             $porDia[$dia] = ['pedidos' => 0, 'efectivo' => 0, 'transferencia' => 0, 'tarjeta' => 0, 'sin_desglose' => 0, 'total' => 0];
         }

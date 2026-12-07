@@ -26,13 +26,6 @@ $carrito     = $datos['carrito'] ?? [];
 $id_usuario  = $_SESSION['idUsuario']; // tomado de la sesión, no del POST
 $id_mesa     = !empty($datos['id_mesa']) ? intval($datos['id_mesa']) : null;
 
-// Pedidos en local (mesa): se agregan a la cuenta de la mesa y se cobran al cerrarla.
-// modo_cuenta 'nueva'   = abrir cuenta en una mesa libre
-// modo_cuenta 'agregar' = orden nueva en la cuenta abierta id_cuenta
-$esMesa      = $tipo === 'local';
-$modo_cuenta = $datos['modo_cuenta'] ?? 'nueva';
-$id_cuenta   = intval($datos['id_cuenta'] ?? 0);
-
 $monto_recibido   = isset($datos['monto_recibido']) && $datos['monto_recibido'] !== '' ? floatval($datos['monto_recibido']) : null;
 $cambio           = isset($datos['cambio']) ? floatval($datos['cambio']) : null;
 $pagosCombinado   = $datos['pagos'] ?? [];
@@ -46,17 +39,6 @@ if (empty($tipo) || empty($carrito)) {
 if (!in_array($metodo_pago, $metodosValidos)) {
     echo json_encode(['success' => false, 'mensaje' => 'Método de pago no válido']);
     exit();
-}
-
-if ($esMesa) {
-    if ($id_mesa === null) {
-        echo json_encode(['success' => false, 'mensaje' => 'Selecciona una mesa.']);
-        exit();
-    }
-    if (!in_array($modo_cuenta, ['nueva', 'agregar']) || ($modo_cuenta === 'agregar' && $id_cuenta <= 0)) {
-        echo json_encode(['success' => false, 'mensaje' => 'Datos de la cuenta no válidos.']);
-        exit();
-    }
 }
 
 // Calcular el total real del pedido (platillos + toppings) para validar el pago
@@ -109,10 +91,7 @@ foreach ($carrito as $i => $item) {
 }
 $totalCalculado = round($totalCalculado, 2);
 
-// Las órdenes de mesa no se cobran aquí (se cobra toda la cuenta al cerrarla)
-if ($esMesa) {
-    // sin validación de pago
-} elseif ($metodo_pago === 'efectivo') {
+if ($metodo_pago === 'efectivo') {
     if ($monto_recibido === null || $monto_recibido < $totalCalculado - 0.01) {
         echo json_encode(['success' => false, 'mensaje' => 'El monto recibido debe cubrir el total del pedido.']);
         exit();
@@ -141,53 +120,6 @@ if ($esMesa) {
 mysqli_begin_transaction($conn);
 
 try {
-    $numeroMesa = null;
-
-    if ($esMesa) {
-        // Bloquear la fila de la mesa: si dos tablets envían a la vez, la segunda espera
-        // aquí hasta que la primera termine y entonces ve la cuenta ya abierta.
-        // Orden de bloqueo: mesa -> cuenta -> inventario (el cobro debe usar el mismo).
-        $stmtM = mysqli_prepare($conn, "SELECT numero FROM mesas WHERE idMesa = ? FOR UPDATE");
-        mysqli_stmt_bind_param($stmtM, 'i', $id_mesa);
-        mysqli_stmt_execute($stmtM);
-        $mesa = mysqli_fetch_assoc(mysqli_stmt_get_result($stmtM));
-        if (!$mesa) {
-            throw new Exception('La mesa no existe.');
-        }
-        $numeroMesa = (int) $mesa['numero'];
-
-        $stmtC = mysqli_prepare($conn, "SELECT idCuenta FROM cuentas WHERE idMesa = ? AND estado = 'abierta' FOR UPDATE");
-        mysqli_stmt_bind_param($stmtC, 'i', $id_mesa);
-        mysqli_stmt_execute($stmtC);
-        $abierta = mysqli_fetch_assoc(mysqli_stmt_get_result($stmtC));
-
-        if ($modo_cuenta === 'nueva') {
-            if ($abierta) {
-                throw new Exception('La Mesa ' . $numeroMesa . ' ya tiene una cuenta abierta (otro empleado acaba de ocuparla). Selecciónala en el mapa para agregar a esa cuenta.');
-            }
-            try {
-                $stmtN = mysqli_prepare($conn, "INSERT INTO cuentas (idMesa, idUsuarioApertura) VALUES (?, ?)");
-                mysqli_stmt_bind_param($stmtN, 'ii', $id_mesa, $id_usuario);
-                if (!mysqli_stmt_execute($stmtN)) {
-                    // Por si mysqli no está configurado para lanzar excepciones
-                    throw new mysqli_sql_exception(mysqli_stmt_error($stmtN), mysqli_stmt_errno($stmtN));
-                }
-            } catch (mysqli_sql_exception $e) {
-                // Respaldo: el índice único de la BD impide dos cuentas abiertas en la misma mesa
-                if ($e->getCode() == 1062) {
-                    throw new Exception('La Mesa ' . $numeroMesa . ' ya tiene una cuenta abierta. Selecciónala en el mapa para agregar a esa cuenta.');
-                }
-                throw $e;
-            }
-            $id_cuenta = mysqli_insert_id($conn);
-        } else {
-            // Agregar: la cuenta debe seguir abierta y ser la de esta mesa
-            if (!$abierta || (int) $abierta['idCuenta'] !== $id_cuenta) {
-                throw new Exception('La cuenta de la Mesa ' . $numeroMesa . ' ya no está abierta (se cobró o se canceló). Vuelve al mapa de mesas.');
-            }
-        }
-    }
-
     // Validar inventario: sumar lo que necesita todo el carrito por ingrediente
     $necesario = [];
     foreach ($carrito as $item) {
@@ -234,20 +166,13 @@ try {
         throw new Exception('No hay suficientes ingredientes: ' . implode('; ', $faltantes));
     }
 
-    // Insertar pedido
-    if ($esMesa) {
-        // Orden de mesa: va a la cuenta, sin pago (fecha_pago NULL = pendiente de cobro).
-        // metodo_pago queda con su valor por defecto hasta que se cobre la cuenta.
-        $sql = "INSERT INTO pedidos (tipo, nombre_cliente, direccion, telefono, idUsuario, idMesa, idCuenta) VALUES (?, ?, ?, ?, ?, ?, ?)";
-        $stmt = mysqli_prepare($conn, $sql);
-        mysqli_stmt_bind_param($stmt, 'ssssiii', $tipo, $nombre, $direccion, $telefono, $id_usuario, $id_mesa, $id_cuenta);
-    } elseif ($id_mesa !== null) {
-        // Llevar/domicilio se cobran al capturar: fecha_pago = ahora
-        $sql = "INSERT INTO pedidos (tipo, nombre_cliente, direccion, telefono, metodo_pago, idUsuario, idMesa, fecha_pago) VALUES (?, ?, ?, ?, ?, ?, ?, NOW())";
+    // Insertar pedido; idMesa solo si es pedido local
+    if ($id_mesa !== null) {
+        $sql = "INSERT INTO pedidos (tipo, nombre_cliente, direccion, telefono, metodo_pago, idUsuario, idMesa) VALUES (?, ?, ?, ?, ?, ?, ?)";
         $stmt = mysqli_prepare($conn, $sql);
         mysqli_stmt_bind_param($stmt, 'sssssii', $tipo, $nombre, $direccion, $telefono, $metodo_pago, $id_usuario, $id_mesa);
     } else {
-        $sql = "INSERT INTO pedidos (tipo, nombre_cliente, direccion, telefono, metodo_pago, idUsuario, fecha_pago) VALUES (?, ?, ?, ?, ?, ?, NOW())";
+        $sql = "INSERT INTO pedidos (tipo, nombre_cliente, direccion, telefono, metodo_pago, idUsuario) VALUES (?, ?, ?, ?, ?, ?)";
         $stmt = mysqli_prepare($conn, $sql);
         mysqli_stmt_bind_param($stmt, 'sssssi', $tipo, $nombre, $direccion, $telefono, $metodo_pago, $id_usuario);
     }
@@ -301,13 +226,10 @@ try {
         }
     }
 
-    // Registrar el detalle de pagos (uno o varios si es combinado).
-    // Las órdenes de mesa no llevan pago aquí: se registra al cobrar la cuenta.
+    // Registrar el detalle de pagos (uno o varios si es combinado)
     $sqlPago = "INSERT INTO pedido_pagos (idPedido, metodo_pago, monto, monto_recibido, cambio) VALUES (?, ?, ?, ?, ?)";
 
-    if ($esMesa) {
-        // sin pago
-    } elseif ($metodo_pago === 'combinado') {
+    if ($metodo_pago === 'combinado') {
         foreach ($pagosCombinado as $p) {
             $metodoLinea   = $p['metodo'];
             $montoLinea    = round(floatval($p['monto'] ?? 0), 2);
@@ -339,20 +261,13 @@ try {
     $stockBajo = [];
     if (!empty($necesario)) {
         $idsIng = implode(',', array_map('intval', array_keys($necesario)));
-        $resBajo = mysqli_query($conn, "SELECT nombre, cantidad, unidad, stock_minimo FROM inventario WHERE idInventario IN ($idsIng) AND cantidad <= stock_minimo ORDER BY nombre");
+        $resBajo = mysqli_query($conn, "SELECT nombre FROM inventario WHERE idInventario IN ($idsIng) AND cantidad <= stock_minimo ORDER BY nombre");
         while ($b = mysqli_fetch_assoc($resBajo)) {
-            // Ej: "Aguacate (quedan 1.5 kg, mínimo 2 kg)"
-            $stockBajo[] = $b['nombre'] . ' (quedan ' . floatval($b['cantidad']) . ' ' . $b['unidad'] . ', mínimo ' . floatval($b['stock_minimo']) . ' ' . $b['unidad'] . ')';
+            $stockBajo[] = $b['nombre'];
         }
     }
 
-    echo json_encode([
-        'success'    => true,
-        'idPedido'   => $idPedido,
-        'idCuenta'   => $esMesa ? $id_cuenta : null,
-        'numeroMesa' => $numeroMesa,
-        'stock_bajo' => $stockBajo
-    ]);
+    echo json_encode(['success' => true, 'idPedido' => $idPedido, 'stock_bajo' => $stockBajo]);
 
 } catch (Exception $e) {
     mysqli_rollback($conn);

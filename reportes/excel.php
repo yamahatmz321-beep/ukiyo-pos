@@ -91,8 +91,8 @@ foreach ($ventas as $v) {
         }
         fila($salida, [
             $v['folio'],
-            date('d/m/Y', strtotime($v['fecha_pago'])),
-            date('H:i', strtotime($v['fecha_pago'])),
+            date('d/m/Y', strtotime($v['fechaRegistro'])),
+            date('H:i', strtotime($v['fechaRegistro'])),
             $tipoLabels[$v['tipo']] ?? $v['tipo'],
             $v['cliente'],
             $v['telefono'] ?? '',

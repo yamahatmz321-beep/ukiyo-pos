@@ -11,18 +11,12 @@ $ventas_hoy = 0;
 $pedidos_hoy = 0;
 $platillos_activos = 0;
 $stock_bajo = 0;
-$mesas_abiertas = 0;
 
-// Ventas y pedidos de hoy: solo lo cobrado, por fecha de pago
-$q1 = mysqli_query($conn, "SELECT COALESCE(SUM(dp.cantidad * (dp.precio_unitario + COALESCE(t.extra, 0))), 0) as total FROM pedidos p JOIN detalle_pedido dp ON p.idPedido = dp.idPedido LEFT JOIN (SELECT idDetalle, SUM(precio_unitario) AS extra FROM detalle_pedido_toppings GROUP BY idDetalle) t ON t.idDetalle = dp.idDetalle WHERE p.fecha_pago IS NOT NULL AND DATE(p.fecha_pago) = CURDATE()");
+$q1 = mysqli_query($conn, "SELECT COALESCE(SUM(dp.cantidad * (dp.precio_unitario + COALESCE(t.extra, 0))), 0) as total FROM pedidos p JOIN detalle_pedido dp ON p.idPedido = dp.idPedido LEFT JOIN (SELECT idDetalle, SUM(precio_unitario) AS extra FROM detalle_pedido_toppings GROUP BY idDetalle) t ON t.idDetalle = dp.idDetalle WHERE DATE(p.fechaRegistro) = CURDATE()");
 if ($r1 = mysqli_fetch_assoc($q1)) $ventas_hoy = $r1['total'];
 
-$q2 = mysqli_query($conn, "SELECT COUNT(*) as total FROM pedidos WHERE fecha_pago IS NOT NULL AND DATE(fecha_pago) = CURDATE()");
+$q2 = mysqli_query($conn, "SELECT COUNT(*) as total FROM pedidos WHERE DATE(fechaRegistro) = CURDATE()");
 if ($r2 = mysqli_fetch_assoc($q2)) $pedidos_hoy = $r2['total'];
-
-// Mesas con cuenta abierta en este momento
-$q6 = mysqli_query($conn, "SELECT COUNT(*) as total FROM cuentas WHERE estado = 'abierta'");
-if ($r6 = mysqli_fetch_assoc($q6)) $mesas_abiertas = $r6['total'];
 
 $q3 = mysqli_query($conn, "SELECT COUNT(*) as total FROM platillos WHERE disponible = 1");
 if ($r3 = mysqli_fetch_assoc($q3)) $platillos_activos = $r3['total'];
@@ -32,10 +26,9 @@ if ($r4 = mysqli_fetch_assoc($q4)) $stock_bajo = $r4['total'];
 
 // Nombres de lo que está en stock bajo para la notificación
 $lista_stock_bajo = [];
-$q5 = mysqli_query($conn, "SELECT nombre, cantidad, unidad, stock_minimo FROM inventario WHERE cantidad <= stock_minimo ORDER BY nombre");
+$q5 = mysqli_query($conn, "SELECT nombre, cantidad, unidad FROM inventario WHERE cantidad <= stock_minimo ORDER BY nombre");
 while ($r5 = mysqli_fetch_assoc($q5)) {
-    // Ej: "Aguacate (quedan 1.5 kg, mínimo 2 kg)"
-    $lista_stock_bajo[] = $r5['nombre'] . ' (quedan ' . floatval($r5['cantidad']) . ' ' . $r5['unidad'] . ', mínimo ' . floatval($r5['stock_minimo']) . ' ' . $r5['unidad'] . ')';
+    $lista_stock_bajo[] = $r5['nombre'] . ' (' . floatval($r5['cantidad']) . ' ' . $r5['unidad'] . ')';
 }
 ?>
 <!DOCTYPE html>
@@ -86,14 +79,7 @@ while ($r5 = mysqli_fetch_assoc($q5)) {
                 <div class="stat-mini-icon"><i class="bi bi-receipt"></i></div>
                 <div>
                     <div class="stat-mini-val"><?php echo $pedidos_hoy; ?></div>
-                    <div class="stat-mini-lbl">Pedidos cobrados hoy</div>
-                </div>
-            </div>
-            <div class="stat-mini">
-                <div class="stat-mini-icon"><i class="bi bi-grid-3x3-gap"></i></div>
-                <div>
-                    <div class="stat-mini-val"><?php echo $mesas_abiertas; ?></div>
-                    <div class="stat-mini-lbl">Mesas abiertas</div>
+                    <div class="stat-mini-lbl">Pedidos hoy</div>
                 </div>
             </div>
             <div class="stat-mini">
